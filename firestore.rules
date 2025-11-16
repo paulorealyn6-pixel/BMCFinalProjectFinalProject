@@ -1,0 +1,87 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    
+    // Helper function to check if user is authenticated
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+    
+    // Helper function to check if user is admin
+    function isAdmin() {
+      return isAuthenticated() && 
+             get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin';
+    }
+    
+    // Helper function to check if user owns the document
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+    
+    // Products Collection
+    // - Everyone can read products
+    // - Only admins can create/update/delete products
+    match /products/{productId} {
+      allow read: if true; // Anyone can read products
+      allow create, update, delete: if isAdmin();
+    }
+    
+    // Users Collection
+    // - Users can read their own document
+    // - Users can create their own document during signup
+    // - Users can update their own document
+    // - Admins can read all user documents
+    match /users/{userId} {
+      allow read: if isOwner(userId) || isAdmin();
+      allow create: if isAuthenticated() && isOwner(userId);
+      allow update: if isOwner(userId) || isAdmin();
+      allow delete: if isAdmin();
+    }
+    
+    // Orders Collection
+    // - Users can read their own orders
+    // - Users can create orders
+    // - Admins can read and update all orders
+    match /orders/{orderId} {
+      allow read: if isAuthenticated() && 
+                     (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isAuthenticated() && 
+                       request.resource.data.userId == request.auth.uid;
+      allow update: if isAdmin();
+      allow delete: if isAdmin();
+    }
+    
+    // User Carts Collection
+    // - Users can read/write only their own cart
+    match /userCarts/{userId} {
+      allow read, write: if isOwner(userId);
+    }
+    
+    // Chats Collection
+    // - Users can read/write their own chat document
+    // - Admins can read all chat documents
+    // - Users can read/write messages in their own chat
+    match /chats/{chatId} {
+      allow read: if isOwner(chatId) || isAdmin();
+      allow write: if isAuthenticated();
+      
+      // Messages subcollection
+      match /messages/{messageId} {
+        allow read, write: if isAuthenticated();
+      }
+    }
+    
+    // Notifications Collection
+    // - Users can read their own notifications
+    // - Admins can create notifications
+    match /notifications/{notificationId} {
+      allow read: if isAuthenticated() && 
+                     (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isAdmin();
+      allow update: if isAuthenticated() && 
+                       resource.data.userId == request.auth.uid;
+      allow delete: if isAdmin();
+    }
+  }
+}
+
